@@ -360,6 +360,19 @@ class TestProgramData:
             {"uid": 548, "value": 180},
         ]
 
+    def test_named_program_matches_last_segment(self, _print):
+        dev = make_device(
+            IZ_SERVICES,
+            features={
+                "29237": {"name": "LaundryCare.Washer.Program.DarkWash.Curtains.Curtains"},
+                "29238": {"name": "LaundryCare.Washer.Program.DarkWash.DarkWash.DarkWash"},
+                "29300": {"name": "LaundryCare.Washer.Option.Rinse"},
+                "29301": {"name": "LaundryCare.Washer.Program.Rinse.Rinse"},
+            },
+        )
+        out = dev.test_program_data([{"program": "DarkWash"}, {"program": "Rinse"}])
+        assert [d["program"] for d in out] == [29238, 29301]
+
     def test_numeric_program_passthrough(self, _print):
         dev = self.make_soven_device()
         out = dev.test_program_data([{"program": 8254, "options": []}])
