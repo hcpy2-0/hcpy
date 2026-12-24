@@ -105,6 +105,16 @@ class HCDevice:
 
         return uid
 
+    def get_program_uid(self, name):
+        with self.features_lock:
+            for k, v in self.features.items():
+                feature_name = v.get("name", "")
+                if ".Program." in feature_name and (
+                    feature_name == name or feature_name.endswith("." + name)
+                ):
+                    return k
+        return None
+
     def get_feature_name(self, uid):
         name = None
         uid = str(uid)
@@ -189,7 +199,7 @@ class HCDevice:
                             f" program - {name}."
                         )
             else:
-                uid = self.get_feature_uid(program)
+                uid = self.get_program_uid(program)
 
                 if uid is not None:
                     data["program"] = int(uid)
@@ -296,7 +306,7 @@ class HCDevice:
                     )
             # BSH.Common.Option.BaseProgram - Convert named programs to UIDs
             if uid == "32773":
-                value = self.get_feature_uid(value)
+                value = self.get_program_uid(value)
                 if value is not None:
                     value = int(value)
 
