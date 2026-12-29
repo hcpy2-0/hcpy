@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from hc2mqtt import client_connect, handle_device_message
+from hc2mqtt import client_connect, connect_mqtt, handle_device_message
 
 
 def make_device(state=None):
@@ -639,3 +639,38 @@ class TestEventDedup:
         for _ in range(2):
             handle_device_message({self.EVENT: "Off"}, device, ps, client, TOPIC, NAME)
         assert len(self.event_calls(client)) == 2
+
+
+class TestConnectMqtt:
+    """The initial broker connection is retried instead of crashing."""
+
+    def test_connects_first_time_without_waiting(self):
+        client = Mock()
+        shutdown = Mock()
+        shutdown.is_set.return_value = False
+
+        connect_mqtt(client, "broker", 1883, shutdown)
+
+        client.connect.assert_called_once_with(host="broker", port=1883, keepalive=70)
+        shutdown.wait.assert_not_called()
+
+    def test_retries_with_capped_backoff(self):
+        client = Mock()
+        client.connect.side_effect = [ConnectionRefusedError()] * 5 + [0]
+        shutdown = Mock()
+        shutdown.is_set.return_value = False
+
+        connect_mqtt(client, "broker", 1883, shutdown)
+
+        assert client.connect.call_count == 6
+        assert [c.args[0] for c in shutdown.wait.call_args_list] == [5, 10, 20, 40, 60]
+
+    def test_stops_retrying_on_shutdown(self):
+        client = Mock()
+        client.connect.side_effect = ConnectionRefusedError()
+        shutdown = Mock()
+        shutdown.is_set.side_effect = [False, True]
+
+        connect_mqtt(client, "broker", 1883, shutdown)
+
+        client.connect.assert_called_once()
