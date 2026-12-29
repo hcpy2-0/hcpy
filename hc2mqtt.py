@@ -24,6 +24,22 @@ def hcprint(*args):
     print(now(), *args, flush=True)
 
 
+def connect_mqtt(client, host, port, shutdown, retry_delay=5, max_retry_delay=60):
+    """Establish the initial MQTT connection, retrying until the broker is reachable.
+
+    paho only reconnects by itself once loop_forever() is running, so without this
+    a broker that is still starting up (e.g. after a host reboot) is fatal.
+    """
+    while not shutdown.is_set():
+        try:
+            client.connect(host=host, port=port, keepalive=70)
+            return
+        except OSError as e:
+            hcprint(f"ERROR MQTT broker {host}:{port} not reachable: {e}, retry in {retry_delay}s")
+            shutdown.wait(retry_delay)
+            retry_delay = min(retry_delay * 2, max_retry_delay)
+
+
 def handle_device_message(
     msg, mydevice, published_state, client, mqtt_topic, name, debug=False, published_events=None
 ):
@@ -256,9 +272,17 @@ def hc2mqtt(
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
     client.on_message = on_message
-    client.connect(host=mqtt_host, port=mqtt_port, keepalive=70)
 
     shutdown = Event()
+
+    def handle_exit(signum, frame):
+        shutdown.set()
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, handle_exit)
+    signal.signal(signal.SIGINT, handle_exit)
+
+    connect_mqtt(client, mqtt_host, mqtt_port, shutdown)
 
     for device in devices:
         mqtt_topic = mqtt_prefix + clean_international_text(device["name"])
@@ -279,12 +303,6 @@ def hc2mqtt(
         )
         thread.start()
 
-    def handle_exit(signum, frame):
-        shutdown.set()
-        sys.exit(128 + signum)
-
-    signal.signal(signal.SIGTERM, handle_exit)
-    signal.signal(signal.SIGINT, handle_exit)
     client.loop_forever()
 
 
