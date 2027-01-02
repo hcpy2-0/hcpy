@@ -40,13 +40,43 @@ def parse_xml_list(codes, entries, enums):
         if "enumerationType" in el.attrib:
             del data["enumerationType"]
             enum_id = int(el.attrib["enumerationType"], 16)
-            data["values"] = enums[enum_id]["values"]
+            if enum_id in enums:
+                data["values"] = enums[enum_id]["values"]
+            else:
+                print("UID", uid, " has unknown enumeration type", enum_id, file=sys.stderr)
 
         # codes[uid] = data
 
         # parse recursively to also resolve enums in elements in e.g. <optionList> elements
         if len(el) > 0:
             parse_xml_list(codes, el, enums)
+
+
+def add_subset_enums(description, enums):
+    """Build the enums that only the device description defines, as subsets of others"""
+    pending = []
+    for el in description.iter():
+        if el.tag.rpartition("}")[2] == "enumerationType" and "subsetOf" in el.attrib:
+            pending.append(el)
+
+    # a subset may refer to another subset, so repeat while some get resolved
+    resolved = True
+    while resolved:
+        resolved = False
+        for el in list(pending):
+            parent = enums.get(int(el.attrib["subsetOf"], 16))
+            if parent is None:
+                continue
+            allowed = {int(v.attrib["value"]) for v in el}
+            enums.setdefault(
+                int(el.attrib["enid"], 16),
+                {
+                    "name": parent["name"],
+                    "values": {k: v for k, v in parent["values"].items() if k in allowed},
+                },
+            )
+            pending.remove(el)
+            resolved = True
 
 
 def parse_machine_description(entries):
@@ -102,6 +132,8 @@ def xml2json(features_xml, description_xml):
             "name": enum_name,
             "values": values,
         }
+
+    add_subset_enums(description, enums)
 
     for description_item in description:
         parse_xml_list(features, description_item, enums)
